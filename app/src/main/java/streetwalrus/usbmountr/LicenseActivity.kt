@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.res.XmlResourceParser
 import android.net.Uri
 import android.os.Bundle
-import android.preference.Preference
 import android.text.method.ScrollingMovementMethod
 import android.view.View
 import android.view.ViewGroup
@@ -14,8 +13,10 @@ import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
+import androidx.preference.Preference
 import java.io.InputStreamReader
 
+@Suppress("DEPRECATION")
 class LicenseActivity : ListActivity() {
     private val TAG = "LicenseActivity"
 
@@ -47,14 +48,14 @@ class LicenseActivity : ListActivity() {
     override fun onListItemClick(l: ListView, v: View, position: Int, id: Long) {
         val licenseTextLayout = layoutInflater.inflate(R.layout.dialog_license, null, false)
         val licenseTextView = licenseTextLayout.findViewById<TextView>(R.id.textView)
-        val lic = (l.adapter as LicenseArrayAdapter).getItem(position)
-        licenseTextView.text = InputStreamReader(assets.open("licenses/${lic.file}")).readText()
+        val lic = (l.adapter as LicenseArrayAdapter).getItem(position)!!
+        licenseTextView.text = InputStreamReader(assets.open("licenses/${lic.file!!}")).readText()
         licenseTextView.movementMethod = ScrollingMovementMethod()
         AlertDialog.Builder(this@LicenseActivity)
                 .setTitle(lic.name)
                 .setView(licenseTextLayout)
                 .setPositiveButton(R.string.licenses_upstream, { dialog, which ->
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lic.url))
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lic.url!!))
                     startActivity(intent)
                 })
                 .show()
@@ -89,8 +90,8 @@ class LicenseActivity : ListActivity() {
 
     private inner class LicenseArrayAdapter(licenses: List<License>)
         : ArrayAdapter<License>(this, 0, licenses) {
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View? {
-            return getItem(position).getView(parent)
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            return getItem(position)!!.getView(parent)!!
         }
     }
 }

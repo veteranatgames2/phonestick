@@ -1,24 +1,31 @@
 package streetwalrus.usbmountr
 
-import android.os.Bundle
 import android.app.Activity
-import android.app.ProgressDialog
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.AsyncTask
+import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
+import android.widget.ProgressBar
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 
-class ImageChooserActivity : Activity() {
+class ImageChooserActivity : AppCompatActivity() {
     @Suppress("unused")
     private val TAG = "ImageChooserActivity"
 
@@ -38,7 +45,7 @@ class ImageChooserActivity : Activity() {
         recyclerView.adapter = adapter
     }
 
-    override fun onCreateOptionsMenu(menu: Menu?): Boolean {
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_image_chooser, menu)
         return super.onCreateOptionsMenu(menu)
     }
@@ -61,85 +68,84 @@ class ImageChooserActivity : Activity() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent) {
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if(resultCode == RESULT_CANCELED) return
-        if(data.data == null) return
-        CopyInTask(this, directory).execute(data.data)
+        val uri = data?.data ?: return
+        copyFileWithProgress(uri)
         Log.d(TAG, "onActivityResult")
     }
 
-    private class CopyInTask(context: Context, private val directory: File): AsyncTask<Uri, Pair<Int, Int>, Unit>() {
-        var totalSize = 0L
-        private val progressDialog = ProgressDialog(context)
-        private val contentResolver = context.contentResolver
-        val TAG = "CopyInTask"
-        override fun doInBackground(vararg params: Uri) {
-            val fds = params.map { Pair(it, contentResolver.openFileDescriptor(it, "r")!!) }
-            fds.last {(_, fileDescriptor) ->
-                val statSize = fileDescriptor.statSize
-                if(statSize == -1L) {
-                    totalSize = -1L
-                    false
-                } else {
-                    totalSize += statSize
-                    true
-                }
-            }
-            var transfered = 0L
-            var counter = 0
-            fds.forEach {(uri, fileDescriptor) ->
-                var filename: String =
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)!!.use {
-                    it.moveToFirst()
-                    it.getString(it.getColumnIndex(OpenableColumns.DISPLAY_NAME))
-                }
-                filename = filename.replace('/', '_')
-                if(File(directory, filename).exists()) {
-                    var i = 1
-                    val index = filename.findLastAnyOf(arrayListOf("."))?.first ?: filename.length
-                    val basename = filename.substring(0 until index)
-                    val extension = filename.substring(index until filename.length)
-                    do {
-                        filename = "%s.%d%s".format(basename, i, extension)
-                        i++
-                    } while (File(directory, filename).exists())
-                }
+    private fun copyFileWithProgress(uri: Uri) {
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progressBar.isIndeterminate = true
 
-                FileInputStream(fileDescriptor.fileDescriptor).use { fileInputStream ->
-                    File(directory, filename).outputStream().use { fileOutputStream ->
-                        val buffer = ByteArray(1 shl 14)
-                        while (true){
-                            if(isCancelled) return@forEach
-                            val readBytes = fileInputStream.read(buffer)
-                            if(readBytes <= 0) break
-                            fileOutputStream.write(buffer, 0, readBytes)
-                            transfered += readBytes
-                            counter++
-                            if (counter % 10 == 0) publishProgress(Pair((transfered shr 10).toInt(), (totalSize shr 10).toInt()))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.image_chooser_copying_dialog)
+            .setView(progressBar)
+            .setCancelable(false)
+            .create()
+
+        var copyJob: Job? = null
+        dialog.setOnDismissListener { copyJob?.cancel() }
+        dialog.show()
+
+        copyJob = lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val contentResolver = contentResolver
+                    var totalSize = 0L
+                    val statSize = contentResolver.openFileDescriptor(uri, "r")!!.statSize
+                    totalSize = if (statSize == -1L) -1L else statSize
+
+                    var filename: String = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)!!.use {
+                        it.moveToFirst()
+                        it.getString(it.getColumnIndex(OpenableColumns.DISPLAY_NAME))
+                    }
+                    filename = filename.replace('/', '_')
+
+                    if (File(directory, filename).exists()) {
+                        var i = 1
+                        val index = filename.findLastAnyOf(listOf("."))?.first ?: filename.length
+                        val basename = filename.substring(0, index)
+                        val extension = filename.substring(index, filename.length)
+                        do {
+                            filename = "%s.%d%s".format(basename, i, extension)
+                            i++
+                        } while (File(directory, filename).exists())
+                    }
+
+                    contentResolver.openFileDescriptor(uri, "r")!!.use { pfd ->
+                        FileInputStream(pfd.fileDescriptor).use { fileInputStream ->
+                            File(directory, filename).outputStream().use { fileOutputStream ->
+                                val buffer = ByteArray(1 shl 14)
+                                var transferred = 0L
+                                var counter = 0
+                                while (isActive) {
+                                    val readBytes = fileInputStream.read(buffer)
+                                    if (readBytes <= 0) break
+                                    fileOutputStream.write(buffer, 0, readBytes)
+                                    transferred += readBytes
+                                    counter++
+                                    if (counter % 10 == 0) {
+                                        val prog = (transferred shr 10).toInt()
+                                        val max = (totalSize shr 10).toInt()
+                                        withContext(Dispatchers.Main) {
+                                            progressBar.max = max
+                                            progressBar.progress = prog
+                                            progressBar.isIndeterminate = max <= 0
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-
+            } finally {
+                withContext(Dispatchers.Main) {
+                    if (dialog.isShowing) dialog.dismiss()
+                }
             }
         }
-
-        override fun onPreExecute() {
-            //progressDialog.isIndeterminate = false
-            progressDialog.setTitle(R.string.image_chooser_copying_dialog)
-            progressDialog.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
-            progressDialog.show()
-        }
-
-        override fun onProgressUpdate(vararg values: Pair<Int, Int>) {
-            val (progress, max) = values[0]
-            progressDialog.progress = progress
-            progressDialog.max = max
-            progressDialog.isIndeterminate = max == -1
-        }
-
-        override fun onPostExecute(result: Unit?) {
-            progressDialog.dismiss()
-        }
-
     }
 }

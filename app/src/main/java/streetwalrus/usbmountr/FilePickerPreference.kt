@@ -3,12 +3,12 @@ package streetwalrus.usbmountr
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.preference.Preference
 import android.util.AttributeSet
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.preference.Preference
 import java.io.File
 
 class FilePickerPreference : Preference, ActivityResultDispatcher.ActivityResultHandler {
@@ -22,9 +22,9 @@ class FilePickerPreference : Preference, ActivityResultDispatcher.ActivityResult
     val appContext = context.applicationContext as UsbMountrApplication
     private val mActivityResultId = appContext.mActivityResultDispatcher.registerHandler(this)
 
-    override fun onCreateView(parent: ViewGroup?): View {
+    override fun onAttached() {
+        super.onAttached()
         updateSummary()
-        return super.onCreateView(parent)
     }
     override fun onPrepareForRemoval() {
         super.onPrepareForRemoval()

@@ -1,22 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
             android:name=".UsbMountrApplication"
-            android:allowBackup="true"
+            android:allowBackup="false"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:supportsRtl="true"
-            android:theme="@style/AppTheme">
+            android:theme="@style/AppTheme"
+            android:requestLegacyExternalStorage="true">
         <activity
                 android:name=".ImageChooserActivity"
                 android:label="@string/title_activity_image_chooser"
-                android:parentActivityName=".MainActivity">
+                android:parentActivityName=".MainActivity"
+                android:exported="false">
             <meta-data
                     android:name="android.support.PARENT_ACTIVITY"
                     android:value="streetwalrus.usbmountr.MainActivity"/>
         </activity>
-        <activity android:name=".MainActivity">
+        <activity
+                android:name=".MainActivity"
+                android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
 
@@ -34,10 +39,13 @@
         </activity>
         <activity
                 android:name=".LicenseActivity"
-                android:label="@string/licenses">
+                android:label="@string/licenses"
+                android:exported="false">
         </activity>
     </application>
 
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+            tools:ignore="ScopedStorage" />
 
 </manifest>
